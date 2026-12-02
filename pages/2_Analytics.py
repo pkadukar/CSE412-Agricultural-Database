@@ -1,119 +1,330 @@
-CSE412 Database Management, Arizona State University 
-By: Anshika Kedia, Madhumitha Thumati, Prajakta Punjaji Kadukar, Sneha Joshi
-What is AgriScope?
-AgriScope is a website application designed for exploration and management of agricultural data provided by the FAOSTAT service of the Food and Agriculture Organization of the United Nations. This database includes data for four countries (Brazil, China, India, United States) four crops (maize, rice, soya beans, wheat) and three indicators (area planted, yield, production) from 2018 to 2024. There are 336 records in this database.
-This application contains four screens:
-Screen
-Use
-Home
-See live database totals and jump to any other screen
-Explore Data
-Filter the records, view trend charts and download results
-Analytics
-Compare countries, follow trends, and find growth and risk patterns
-Manage Data
-Add, change or delete records in the database
+import streamlit as st
+import pandas as pd
+import plotly.express as px
+from contextlib import closing
+from database import get_connection
+
+st.set_page_config(
+    page_title="Analytics | AgriScope",
+    page_icon="📈",
+    layout="wide"
+)
+
+PALETTE = ["#173F30", "#347A4F", "#8BAE66", "#C19A49",
+           "#568B95", "#9C6B56", "#56705A", "#A9B86E"]
+
+# Header
+st.markdown("""
+<div style="
+    background: linear-gradient(120deg, #173F30, #347A4F);
+    padding: 25px 30px;
+    border-radius: 14px;
+    margin-bottom: 25px;
+">
+    <p style="color: #BCE3A2; letter-spacing: 2px;">
+        AGRISCOPE / ANALYTICS
+    </p>
+    <h1 style="color: white; margin: 0;">
+        Agricultural Analytics
+    </h1>
+    <p style="color: #D5E8D8;">
+        Compare countries, follow trends and spot
+        growth and risk across crops.
+    </p>
+</div>
+""", unsafe_allow_html=True)
 
 
-Start the application by 
-Before you begin: PostgreSQL must be running and the AgriScope database must be loaded (see the project README for setup).
-Open a terminal in the project folder.
-Activate the virtual environment: source .venv/bin/activate (macOS or Linux) or .venv\Scripts\activate(Windows).
-Create and activate a virtual environment (skip creating it if .venv already exists):
-Run
-python3 -m venv .venv
-source .venv/bin/activate
-Install ‘ pip install -r requirements.txt’
-Set your database settings again in this same window (they reset with each new Terminal window):
-export DB_HOST=localhost
-export DB_PORT=5432
-export DB_NAME=crop_project
-export DB_USER=postgres
-export PGPASSWORD='choose_a_password'
-Use your own password.
-Test the connection, then start the app:   
-python database.py
-Start the app: streamlit run Home.py.
-Your browser opens at http://localhost:8502. If it does not, open that address manually
-To stop the app, return to the terminal and press Ctrl+C.
-
-Home
-The Home screen is the starting point.
-The Dataset shows live counts read from the database: countries, crop varieties, observations and years covered. 
-If you add or delete records, these numbers change the next time the page loads.
-The three cards under Explore the platform open the other screens. Click the link at the bottom of a card, or use the page list in the left sidebar.
+# Database helper
+def query(sql, params=None):
+    with closing(get_connection()) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(sql, params)
+            rows = cursor.fetchall()
+            columns = [col[0] for col in cursor.description]
+    return pd.DataFrame(rows, columns=columns)
 
 
-
-Explore Data
-Look at the raw records for any combination of country, crop, measure and years.
-Filtering
-The filters are in the left sidebar under Data Filters.
-Countries: pick one or more countries. All four are selected at first. Click the small x on a name to remove it.
-Crop Varieties: pick one or more crops.
-Agricultural Metric: choose one measure at a time: Production (tonnes), Yield (kilograms per hectare) or Area harvested (hectares). The default is Production.
-Year Range: drag the two ends of the slider to choose the first and last year.
-The page updates immediately when you change a filter
-
-Reading the results
-The four summary cards at the top show how many records match, how many countries and crops are included, and the metric chosen.
-Agricultural Trends is a line chart with one line for each country and crop pair. 
-Hover over a point to see its value. Click an entry in the legend to hide or show a line.
-Agricultural Records is a table of the matching rows with country, crop, metric, year, value and unit.
+def style(fig, height=380):
+    fig.update_layout(
+        paper_bgcolor="#FAFBF7",
+        plot_bgcolor="#FAFBF7",
+        font_color="#173F30",
+        margin=dict(l=20, r=20, t=20, b=20),
+        height=height
+    )
+    fig.update_yaxes(gridcolor="#DFE8DD")
+    return fig
 
 
-You can download Datasets as a CSV under the table to save the rows. 
+JOINS = """
+FROM observation o
+JOIN country c ON c.country_id = o.country_id
+JOIN crop k ON k.crop_id = o.crop_id
+JOIN element e ON e.element_id = o.element_id
+"""
 
-4. Analytics
-Calculations done inside the database. Its filters are in the left sidebar under Analytics Filters:
-Crop Variety
-Agricultural Metric
-Comparison Year 
-Countries
+# Filter options
+all_countries = query(
+    "SELECT country_name FROM country ORDER BY country_name"
+)["country_name"].tolist()
+all_crops = query(
+    "SELECT crop_name FROM crop ORDER BY crop_name"
+)["crop_name"].tolist()
+all_metrics = query(
+    "SELECT element_name FROM element ORDER BY element_id"
+)["element_name"].tolist()
 
-Tab 1: Compare countries
-Shows how the countries rank for the chosen crop, metric and year.
-Three cards show the top country, its value, and how many countries were compared.
-The bar chart shows each country's value. 
-The donut chart shows each country's share of the total. 
-Share appears only for Production and Area harvested, because a share of yield has no meaning.
-The table lists rank, country, value, unit and share in percent.
-
-Tab 2: Trends over time
-Shows how the chosen metric changed from 2018 to 2024.
-One line per country.
-Year-over-year change (%) which shows grouped bars showing how much each country's value increased or decreased compared with the previous year. 
-The first year has no bar because there is no earlier year to compare with.
-Combined total is an area chart adding the selected countries together (Production and Area harvested only).
-
-Tab 3: Growth and risk
-This tab covers all crops, not only the one chosen in the sidebar. It only shows the selected metric and countries.
-Average yearly growth is the typical percent change per year between 2018 and 2024 for every country and crop.
-Yield stability is how much yearly yields vary compared with their average. A lower percentage means steadier yields.
-Large year-over-year drops will use the slider to choose how big a fall to look for (5% to 30%). The table lists each country, crop and year where the value fell by more than that. A green message appears if there are none.
+if not all_countries or not all_crops or not all_metrics:
+    st.info("No agricultural data is available.")
+    st.stop()
 
 
-5. Manage Records
-This screen is used to change what is stored in the database. Changes here are permanent.
-Insert
-Open Manage Records and choose the add or insert option.
-Pick the country, crop and metric, then enter the year and the value.
-Click the save button and check confirmation message.
-Update
-Choose the update option and find the record by country, crop, metric and year.
-Enter the new value or note.
-Click save and check the confirmation message.
-Delete
-Choose the delete option and select the record.
-Tick the confirmation box. Users are notified that deleting is permanent.
-Click delete and check confirmation message.
+# Sidebar filters
+st.sidebar.divider()
+st.sidebar.header("Analytics Filters")
 
-Rules the database enforces
+crop = st.sidebar.selectbox("Crop Variety", all_crops)
 
-6. Troubleshooting
+metric = st.sidebar.selectbox(
+    "Agricultural Metric",
+    all_metrics,
+    index=all_metrics.index("Production")
+    if "Production" in all_metrics else 0
+)
 
-7. About the data
+year = st.sidebar.selectbox("Comparison Year", list(range(2024, 2017, -1)))
 
-	Source
-	Measures units ect 
-8. Contribution
+countries = st.sidebar.multiselect(
+    "Countries",
+    options=all_countries,
+    default=all_countries
+)
+
+st.sidebar.caption(
+    "The crop, metric and countries apply to the first two tabs. "
+    "The third tab compares all crops."
+)
+
+if not countries:
+    st.info("Select at least one country in the sidebar.")
+    st.stop()
+
+
+tab1, tab2, tab3 = st.tabs([
+    "Compare countries",
+    "Trends over time",
+    "Growth and risk"
+])
+
+
+with tab1:
+    ranking = query(f"""
+        SELECT RANK() OVER (ORDER BY o.value DESC)::int AS rank,
+               c.country_name AS country,
+               o.value::float8 AS value,
+               o.unit,
+               ROUND(100.0 * o.value / SUM(o.value) OVER (), 1)::float8
+                   AS share_pct
+        {JOINS}
+        WHERE k.crop_name = %s AND e.element_name = %s
+          AND o.year = %s AND c.country_name = ANY(%s)
+        ORDER BY rank
+    """, (crop, metric, year, countries))
+
+    if ranking.empty:
+        st.info("No records match your current filters.")
+    else:
+        unit = ranking["unit"].iloc[0]
+        col1, col2, col3 = st.columns(3)
+        col1.metric("Top country", ranking["country"].iloc[0], border=True)
+        col2.metric(
+            f"Top {metric.lower()} ({unit})",
+            f"{ranking['value'].iloc[0]:,.0f}",
+            border=True
+        )
+        col3.metric("Countries compared", len(ranking), border=True)
+
+        st.subheader(f"{crop}: {metric} by country, {year}")
+        left, right = st.columns([3, 2])
+
+        fig = px.bar(
+            ranking, x="country", y="value", color="country",
+            labels={"country": "Country", "value": f"{metric} ({unit})"},
+            color_discrete_sequence=PALETTE
+        )
+        fig.update_layout(showlegend=False)
+        left.plotly_chart(style(fig), width="stretch")
+
+        # A share of yield is not meaningful, so only show it for totals
+        if metric != "Yield":
+            pie = px.pie(
+                ranking, names="country", values="value", hole=0.5,
+                color_discrete_sequence=PALETTE
+            )
+            right.plotly_chart(style(pie), width="stretch")
+        else:
+            right.info("Share of total is shown for area and production only.")
+
+        table = ranking.rename(columns={
+            "rank": "Rank", "country": "Country", "value": "Value",
+            "unit": "Unit", "share_pct": "Share (%)"
+        })
+        if metric == "Yield":
+            table = table.drop(columns="Share (%)")
+        st.dataframe(
+            table.style.format({"Value": "{:,.2f}"}),
+            width="stretch", hide_index=True
+        )
+
+
+with tab2:
+    trend = query(f"""
+        SELECT c.country_name AS country, o.year,
+               o.value::float8 AS value, o.unit,
+               ROUND(100.0 * (o.value - LAG(o.value) OVER w)
+                     / LAG(o.value) OVER w, 2)::float8 AS yoy_pct
+        {JOINS}
+        WHERE k.crop_name = %s AND e.element_name = %s
+          AND c.country_name = ANY(%s)
+        WINDOW w AS (PARTITION BY o.country_id ORDER BY o.year)
+        ORDER BY c.country_name, o.year
+    """, (crop, metric, countries))
+
+    if trend.empty:
+        st.info("No records match your current filters.")
+    else:
+        unit = trend["unit"].iloc[0]
+
+        st.subheader(f"{crop}: {metric} over time")
+        fig = px.line(
+            trend, x="year", y="value", color="country", markers=True,
+            labels={"year": "Year", "value": f"{metric} ({unit})",
+                    "country": "Country"},
+            color_discrete_sequence=PALETTE
+        )
+        fig.update_xaxes(dtick=1, showgrid=False)
+        st.plotly_chart(style(fig), width="stretch")
+
+        st.subheader("Year-over-year change (%)")
+        fig = px.bar(
+            trend.dropna(subset=["yoy_pct"]),
+            x="year", y="yoy_pct", color="country", barmode="group",
+            labels={"year": "Year", "yoy_pct": "Change (%)",
+                    "country": "Country"},
+            color_discrete_sequence=PALETTE
+        )
+        fig.update_xaxes(dtick=1)
+        st.plotly_chart(style(fig), width="stretch")
+
+        if metric != "Yield":
+            st.subheader(f"Combined {metric.lower()} of the selected countries")
+            combined = trend.groupby("year", as_index=False)["value"].sum()
+            fig = px.area(
+                combined, x="year", y="value",
+                labels={"year": "Year", "value": f"{metric} ({unit})"},
+                color_discrete_sequence=["#347A4F"]
+            )
+            fig.update_xaxes(dtick=1, showgrid=False)
+            st.plotly_chart(style(fig, 320), width="stretch")
+
+
+
+with tab3:
+    st.subheader(f"Average yearly growth of {metric.lower()}, 2018 to 2024")
+    growth = query(f"""
+        SELECT c.country_name AS country, k.crop_name AS crop,
+               ROUND(100 * (POWER(
+                   MAX(o.value) FILTER (WHERE o.year = 2024) /
+                   NULLIF(MAX(o.value) FILTER (WHERE o.year = 2018), 0),
+                   1.0 / 6) - 1), 2)::float8 AS growth_pct
+        {JOINS}
+        WHERE e.element_name = %s AND c.country_name = ANY(%s)
+        GROUP BY 1, 2
+        ORDER BY 1, 2
+    """, (metric, countries))
+
+    if growth.empty:
+        st.info("No records match your current filters.")
+    else:
+        fig = px.bar(
+            growth, x="country", y="growth_pct", color="crop",
+            barmode="group",
+            labels={"country": "Country", "growth_pct": "Growth (% per year)",
+                    "crop": "Crop"},
+            color_discrete_sequence=PALETTE
+        )
+        st.plotly_chart(style(fig), width="stretch")
+
+    st.divider()
+    st.subheader("Yield stability")
+    st.caption("Variation is the spread of yearly yields relative to the "
+               "average. Lower values mean steadier yields.")
+    stability = query(f"""
+        SELECT c.country_name AS country, k.crop_name AS crop,
+               ROUND(AVG(o.value), 1)::float8 AS mean_yield,
+               ROUND(100 * STDDEV_SAMP(o.value) / AVG(o.value), 2)::float8
+                   AS variation_pct
+        {JOINS}
+        WHERE e.element_name = 'Yield' AND c.country_name = ANY(%s)
+        GROUP BY 1, 2
+        ORDER BY 4 DESC
+    """, (countries,))
+
+    if not stability.empty:
+        fig = px.bar(
+            stability, x="country", y="variation_pct", color="crop",
+            barmode="group",
+            labels={"country": "Country", "variation_pct": "Variation (%)",
+                    "crop": "Crop"},
+            color_discrete_sequence=PALETTE
+        )
+        st.plotly_chart(style(fig), width="stretch")
+
+    st.divider()
+    st.subheader("Large year-over-year drops")
+    threshold = st.slider("Show drops larger than (%)", 5, 30, 10)
+
+    drops = query("""
+        WITH p AS (
+            SELECT o.country_id, o.crop_id, o.year, o.value,
+                   LAG(o.value) OVER (
+                       PARTITION BY o.country_id, o.crop_id ORDER BY o.year
+                   ) AS prev
+            FROM observation o
+            JOIN element e ON e.element_id = o.element_id
+            WHERE e.element_name = %s
+        )
+        SELECT c.country_name AS country, k.crop_name AS crop, p.year,
+               p.prev::float8 AS previous, p.value::float8 AS current,
+               ROUND(100.0 * (p.value - p.prev) / p.prev, 1)::float8
+                   AS change_pct
+        FROM p
+        JOIN country c ON c.country_id = p.country_id
+        JOIN crop k ON k.crop_id = p.crop_id
+        WHERE p.value < p.prev * (1 - %s / 100.0)
+          AND c.country_name = ANY(%s)
+        ORDER BY change_pct
+    """, (metric, threshold, countries))
+
+    if drops.empty:
+        st.success(
+            f"No {metric.lower()} drops larger than {threshold}% "
+            "for the selected countries."
+        )
+    else:
+        st.dataframe(
+            drops.rename(columns={
+                "country": "Country", "crop": "Crop", "year": "Year",
+                "previous": "Previous year", "current": "This year",
+                "change_pct": "Change (%)"
+            }).style.format({
+                "Previous year": "{:,.2f}", "This year": "{:,.2f}",
+                "Change (%)": "{:.1f}", "Year": "{:.0f}"
+            }),
+            width="stretch", hide_index=True
+        )
+
+st.divider()
+
+st.caption("AgriScope | FAOSTAT | CSE 412 Database Management")
