@@ -9,8 +9,25 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("Manage Agricultural Records")
-st.write("Add, update and delete database records.")
+st.markdown("""
+<div style="
+    background: linear-gradient(120deg, #173F30, #347A4F);
+    padding: 25px 30px;
+    border-radius: 14px;
+    margin-bottom: 25px;
+">
+    <p style="color: #BCE3A2; letter-spacing: 2px;">
+        AGRISCOPE / DATABASE MANAGEMENT
+    </p>
+    <h1 style="color: white; margin: 0;">
+        Manage Agricultural Records
+    </h1>
+    <p style="color: #D5E8D8;">
+        Create, update and maintain agricultural records
+        with integrated database validation.
+    </p>
+</div>
+""", unsafe_allow_html=True)
 
 
 # Database helper functions
@@ -255,12 +272,185 @@ for _, row in observations.iterrows():
     record_options[label] = row.to_dict()
 
 
+def manage_reference_record(record_type, action):
+
+    if record_type == "Country":
+        table = "country"
+        id_column = "country_id"
+        name_column = "country_name"
+        code_column = "area_code_m49"
+        code_label = "M49 Area Code"
+        records = countries
+
+    else:
+        table = "crop"
+        id_column = "crop_id"
+        name_column = "crop_name"
+        code_column = "item_code_cpc"
+        code_label = "CPC Item Code"
+        records = crops
+
+    if records.empty:
+        st.info(f"No {record_type.lower()} records available.")
+        return
+
+    options = {
+        f"{row[name_column]} ({row[code_column]})": row.to_dict()
+        for _, row in records.iterrows()
+    }
+
+    selected = st.selectbox(
+        f"Select {record_type}",
+        list(options),
+        key=f"{action}_{table}_select"
+    )
+
+    record = options[selected]
+    record_id = int(record[id_column])
+
+    # UPDATE COUNTRY OR CROP
+    if action == "update":
+
+        with st.form(f"update_{table}_{record_id}"):
+
+            new_name = st.text_input(
+                f"{record_type} Name",
+                value=record[name_column],
+                max_chars=100
+            )
+
+            new_code = st.text_input(
+                code_label,
+                value=record[code_column],
+                max_chars=3 if record_type == "Country" else 20
+            )
+
+            submitted = st.form_submit_button(
+                f"Update {record_type}"
+            )
+
+        if submitted:
+
+            new_name = new_name.strip()
+            new_code = new_code.strip()
+
+            if not new_name or not new_code:
+                st.warning("Please complete all fields.")
+                return
+
+            if record_type == "Country":
+                if not (
+                    len(new_code) == 3
+                    and new_code.isascii()
+                    and new_code.isdigit()
+                ):
+                    st.warning(
+                        "M49 code must contain exactly three digits."
+                    )
+                    return
+
+            try:
+                execute_query(f"""
+                    UPDATE {table}
+                    SET {name_column} = %s,
+                        {code_column} = %s
+                    WHERE {id_column} = %s
+                """, (
+                    new_name,
+                    new_code,
+                    record_id
+                ))
+
+                refresh_with_message(
+                    f"{record[name_column]} ({record[code_column]}) "
+                    "was successfully deleted from the database."
+                )
+
+            except psycopg2.errors.UniqueViolation:
+                st.error(
+                    "This code already belongs to another record."
+                )
+
+            except psycopg2.Error:
+                st.error("Unable to update the record.")
+
+    # DELETE COUNTRY OR CROP
+    else:
+
+        st.dataframe(
+            pd.DataFrame([record]),
+            hide_index=True
+        )
+
+        linked_records = fetch_data(f"""
+            SELECT COUNT(*) AS total
+            FROM observation
+            WHERE {id_column} = %s
+        """, (record_id,))
+
+        count = int(linked_records.iloc[0]["total"])
+
+        st.metric("Associated Observations", count)
+
+        if count > 0:
+            st.error(
+                f"This {record_type.lower()} cannot be deleted "
+                f"because it has {count} associated observations."
+            )
+            st.info(
+                "Remove the associated observations before "
+                "deleting this record."
+            )
+            return
+
+        st.warning(
+            f"Deleting this {record_type.lower()} is permanent."
+        )
+
+        confirm = st.checkbox(
+            f"I confirm that I want to delete this {record_type.lower()}.",
+            key=f"confirm_{table}_{record_id}"
+        )
+
+        if st.button(
+            f"Delete {record_type}",
+            key=f"delete_{table}_{record_id}",
+            disabled=not confirm
+        ):
+
+            try:
+                execute_query(f"""
+                    DELETE FROM {table}
+                    WHERE {id_column} = %s
+                """, (record_id,))
+
+                refresh_with_message(
+                    f"{record_type} deleted successfully."
+                )
+
+            except psycopg2.errors.ForeignKeyViolation:
+                st.error(
+                    "This record is still referenced by observations."
+                )
+
+            except psycopg2.Error:
+                st.error("Unable to delete the record.")
+
 # UPDATE OPERATIONS
 with update_tab:
 
-    st.subheader("Update an Existing Observation")
+    update_type = st.selectbox(
+        "What would you like to update?",
+        ["Observation", "Country", "Crop"],
+        key="update_record_type"
+    )
 
-    if not record_options:
+    st.subheader(f"Update an Existing {update_type}")
+
+    if update_type != "Observation":
+        manage_reference_record(update_type, "update")
+
+    elif not record_options:
         st.info("No observations available.")
 
     else:
@@ -308,7 +498,12 @@ with update_tab:
                 ))
 
                 refresh_with_message(
-                    "Observation updated successfully."
+                    f"Observation {record['observation_id']} — "
+                    f"{record['country_name']}, "
+                    f"{record['crop_name']}, "
+                    f"{record['element_name']}, "
+                    f"{record['year']} — successfully updated to "
+                    f"{new_value:,.2f} {record['unit']}."
                 )
 
             except psycopg2.Error as e:
@@ -318,9 +513,18 @@ with update_tab:
 # DELETE OPERATIONS
 with delete_tab:
 
-    st.subheader("Delete an Existing Observation")
+    delete_type = st.selectbox(
+        "What would you like to delete?",
+        ["Observation", "Country", "Crop"],
+        key="delete_record_type"
+    )
 
-    if not record_options:
+    st.subheader(f"Delete an Existing {delete_type}")
+
+    if delete_type != "Observation":
+        manage_reference_record(delete_type, "delete")
+
+    elif not record_options:
         st.info("No observations available.")
 
     else:
