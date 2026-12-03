@@ -28,10 +28,12 @@ st.markdown("""
     </h3>
     <p style="color: #D5E8D8;">
         A centralized platform for exploring agricultural
-        performance across countries, crops and years.
+        performance across countries, crops and years,
+        with AI-powered insights through natural-language queries.
     </p>
     <p style="color: #BCE3A2; font-size: 13px;">
         FAOSTAT DATA &nbsp; • &nbsp; 2018–2024
+        &nbsp; • &nbsp; AI-POWERED
     </p>
 </div>
 """, unsafe_allow_html=True)
@@ -72,7 +74,7 @@ st.divider()
 # Navigation cards
 st.subheader("Explore the platform")
 
-col1, col2, col3 = st.columns(3)
+col1, col2 = st.columns(2)
 
 with col1:
     with st.container(border=True):
@@ -98,6 +100,9 @@ with col2:
             label="View analytics →"
         )
 
+
+col3, col4 = st.columns(2)
+
 with col3:
     with st.container(border=True):
         st.markdown("### 🗂️ Manage Records")
@@ -110,9 +115,21 @@ with col3:
             label="Manage database →"
         )
 
+with col4:
+    with st.container(border=True):
+        st.markdown("### 🤖 AI Assistant")
+        st.write(
+            "Ask agricultural questions in natural language "
+            "and receive database-driven answers using Google Gemini."
+        )
+        st.page_link(
+            "pages/4_AI_Assistant.py",
+            label="Ask AgriScope →"
+        )
+
 st.divider()
 
 st.caption(
-    "AgriScope | FAOSTAT | PostgreSQL | "
+    "AgriScope | FAOSTAT | PostgreSQL | Google Gemini | "
     "CSE 412 Database Management"
 )
